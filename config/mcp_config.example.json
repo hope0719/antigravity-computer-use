@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "cua-turbo": {
+      "command": "/Users/<YOUR_USER>/.local/bin/node",
+      "args": [
+        "/Users/<YOUR_USER>/.gemini/config/cua-turbo/server-v2.mjs"
+      ]
+    },
+    "cua-driver": {
+      "command": "/Users/<YOUR_USER>/.local/bin/cua-driver",
+      "args": [
+        "mcp"
+      ],
+      "env": {
+        "CUA_DRIVER_FAST_PATH": "on"
+      }
+    }
+  }
+}
