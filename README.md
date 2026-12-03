@@ -19,6 +19,7 @@
 ```text
 antigravity-computer-use/
 ├── README.md                              # 完整部署、调优与双引擎协同指南
+├── LESSONS_LEARNED.md                     # 三代实战踩坑与经验教训总录（16 个真实大坑与解法）
 ├── config/
 │   └── mcp_config.example.json            # Antigravity 双引擎 MCP 配置模板
 ├── skills/
@@ -31,6 +32,8 @@ antigravity-computer-use/
     ├── grid_overlay.py                    # 网格标注辅助脚本
     └── tests/                             # 9 套自动化回归测试与等待纪律门禁
 ```
+
+> 📖 **强烈建议阅读**：三代演进中踩过的 16 个真实大坑（孤儿进程、假成功、沙盒静默丢弃、保存面板改坏正文、Qt 空壳、600ms 默认光标延迟、Electron 聚焦、全屏 Space 空转等）已完整整理在 [**`LESSONS_LEARNED.md`**](LESSONS_LEARNED.md)。
 
 ---
 
