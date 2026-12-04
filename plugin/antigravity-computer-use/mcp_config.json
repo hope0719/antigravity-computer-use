@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "cua-turbo": {
+      "command": "__NODE_BIN__",
+      "args": [
+        "__PLUGIN_DIR__/cua-turbo/server-v2.mjs"
+      ]
+    },
+    "cua-driver": {
+      "command": "__CUA_DRIVER_BIN__",
+      "args": [
+        "mcp"
+      ],
+      "env": {
+        "CUA_DRIVER_FAST_PATH": "on"
+      }
+    }
+  }
+}

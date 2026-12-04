@@ -1,0 +1,16 @@
+{
+  "name": "antigravity-computer-use",
+  "displayName": "Antigravity Computer Use (macOS Dual-Engine)",
+  "version": "3.1.0",
+  "description": "macOS desktop Computer Use dual-engine bundle combining cua-driver (Rust native fast path, virtual display, run_script, zoom, recording) with cua-turbo v2.9 (L0-L3 evidence grading, sandbox save-panel chain, 5-level safety guard, Qt/WPS handling).",
+  "author": {
+    "name": "hope0719",
+    "url": "https://github.com/hope0719"
+  },
+  "repository": "https://github.com/hope0719/antigravity-computer-use",
+  "suggestedPrompts": [
+    "在虚拟屏中后台打开目标应用并完成操作，不要打扰我当前主屏",
+    "用 run_script 批量执行重复桌面点击并验证最终结果",
+    "开启轨迹录制定位某款 macOS 软件操作失败的原因并生成评测报告"
+  ]
+}

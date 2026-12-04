@@ -3065,9 +3065,44 @@ const MUTATING_OPS = new Set([
   "paste", "press", "key", "type", "scroll", "drag", "menu", "set_value", "save",
 ]);
 
-// 不可逆 / 涉钱 / 对外发出 的动作特征。命中后必须显式 allow_risky 才执行。
-const RISK_RE =
-  /(删除|永久删除|清空|格式化|抹掉|卸载|注销|付款|支付|立即购买|确认下单|转账|发送|提交|delete|erase|format|uninstall|pay now|purchase|transfer|send)/i;
+// 高危动作 5 级安全分类标准（参考 google-gemini/computer-use-preview 安全确认规范）：
+//   1. captcha_antibot        — 硬拦截（hard_block）：即便 allow_risky:true 也不放行，必须交由用户手动完成
+//   2. financial_payment      — 涉钱/支付/下单/转账：需用户确认 + allow_risky:true
+//   3. irreversible_destructive — 删除/清空/格式化/卸载/注销：需用户确认 + allow_risky:true
+//   4. external_communication — 对外发送/发布/提交/群发：需用户确认 + allow_risky:true
+//   5. auth_credentials       — 登录/密码/授权/2FA：需用户确认 + allow_risky:true
+const RISK_RULES = [
+  {
+    category: "captcha_antibot",
+    level: "hard_block",
+    allow_override: false,
+    re: /(验证码|人机验证|滑块验证|安全验证|点选验证|图形验证|captcha|recaptcha|hcaptcha|turnstile|verify you are human|i am not a robot)/i,
+  },
+  {
+    category: "financial_payment",
+    level: "confirm",
+    allow_override: true,
+    re: /(付款|支付|立即购买|确认下单|下单|转账|充值|订阅|扣款|结账|pay now|purchase|checkout|transfer|billing|subscribe)/i,
+  },
+  {
+    category: "irreversible_destructive",
+    level: "confirm",
+    allow_override: true,
+    re: /(永久删除|删除|清空|格式化|抹掉|卸载|注销|销毁|移除|清零|恢复出厂|delete|erase|format|uninstall|destroy|wipe|purge|empty trash)/i,
+  },
+  {
+    category: "external_communication",
+    level: "confirm",
+    allow_override: true,
+    re: /(群发|发送|发布|提交|邮寄|转发|send|publish|submit|broadcast)/i,
+  },
+  {
+    category: "auth_credentials",
+    level: "confirm",
+    allow_override: true,
+    re: /(登录|登入|授权|密码|双重认证|二次验证|允许访问|sign in|log in|login|password|2fa|otp|authorize|grant access)/i,
+  },
+];
 
 function labelMap(sigLines) {
   const map = {};
@@ -3086,9 +3121,20 @@ function riskOf(op, labels) {
   if (op.label) cand.push(String(op.label));
   if (op.path) cand.push(String(op.path));
   if (op.keys) cand.push(Array.isArray(op.keys) ? op.keys.join("+") : String(op.keys));
-  for (const c of cand) {
-    const m = c.match(RISK_RE);
-    if (m) return { target: c.slice(0, 40), hit: m[1] };
+  // 按严重级别顺序匹配（hard_block 优先于 confirm）
+  for (const rule of RISK_RULES) {
+    for (const c of cand) {
+      const m = c.match(rule.re);
+      if (m) {
+        return {
+          category: rule.category,
+          level: rule.level,
+          allow_override: rule.allow_override,
+          target: c.slice(0, 40),
+          hit: m[1],
+        };
+      }
+    }
   }
   return null;
 }
@@ -3130,20 +3176,32 @@ function runOps(win, ops, ctx) {
 
     if (MUTATING_OPS.has(kind)) {
       const risk = kind === "save" ? null : riskOf(op, labels);
-      if (risk && !ctx.allowRisky) {
+      if (risk && (!ctx.allowRisky || !risk.allow_override)) {
         log.push({ i, op: kind, blocked: true, risk, target: risk.target });
+        const hardBlocked = !risk.allow_override;
         return {
           ok: false,
           blocked: true,
-          needs_confirmation: true,
+          needs_confirmation: !hardBlocked,
+          hard_blocked: hardBlocked,
+          risk_category: risk.category,
+          risk_level: risk.level,
           stopped_at: i,
           log,
           mutated,
-          reason: `拦截不可逆动作「${risk.target}」（命中 ${risk.hit}）。确认无误后以 allow_risky:true 重试同一批 ops。`,
+          reason: hardBlocked
+            ? `硬拦截人机验证/CAPTCHA 动作「${risk.target}」（分类 ${risk.category}，命中 ${risk.hit}）。严禁自动绕过，请交由用户在界面手动完成。`
+            : `拦截高危动作「${risk.target}」（分类 ${risk.category}，命中 ${risk.hit}）。请先向用户确认，无误后以 allow_risky:true 重试同一批 ops。`,
         };
       }
       if (ctx.dryRun) {
-        log.push({ i, op: kind, dry_run: true, would: describeOp(op), risk: risk?.target || null });
+        log.push({
+          i,
+          op: kind,
+          dry_run: true,
+          would: describeOp(op),
+          risk: risk ? { category: risk.category, level: risk.level, target: risk.target, hit: risk.hit } : null,
+        });
         continue;
       }
       mutated = true;
@@ -4094,6 +4152,19 @@ if (process.argv.includes("--selftest")) {
   eq("Qt 式稀疏 → sparse", [qtP.ax, qtP.ax_unreliable], ["sparse", true]);
   const midP = axProfile({ app: "probe-mid" }, mkSig(40, { label: 20, actionable: 5 }));
   eq("中等密度不误杀", midP.ax, "rich");
+
+  // 5 级安全分类测试（financial / destructive / external_comm / auth / captcha hard_block）
+  const rPay = riskOf({ op: "click", label: "立即购买 ¥99" }, {});
+  eq("安全分类 financial_payment", [rPay?.category, rPay?.level, rPay?.allow_override], ["financial_payment", "confirm", true]);
+  const rDel = riskOf({ op: "click", label: "永久删除文件" }, {});
+  eq("安全分类 irreversible_destructive", [rDel?.category, rDel?.level, rDel?.allow_override], ["irreversible_destructive", "confirm", true]);
+  const rSend = riskOf({ op: "click", on: "elem_1" }, { elem_1: "发送邮件" });
+  eq("安全分类 external_communication", [rSend?.category, rSend?.level], ["external_communication", "confirm"]);
+  const rAuth = riskOf({ op: "click", label: "Sign in with Google" }, {});
+  eq("安全分类 auth_credentials", [rAuth?.category, rAuth?.level], ["auth_credentials", "confirm"]);
+  const rCap = riskOf({ op: "click", label: "完成人机验证 reCAPTCHA" }, {});
+  eq("安全分类 captcha_antibot 硬拦截", [rCap?.category, rCap?.level, rCap?.allow_override], ["captcha_antibot", "hard_block", false]);
+  eq("普通按钮不误拦", riskOf({ op: "click", label: "新建文档" }, {}), null);
 
   const fails = T.filter((x) => !x.pass);
   for (const t of T) {

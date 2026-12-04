@@ -54,7 +54,31 @@ description: Operate macOS desktop apps (WeChat, Finder, WPS, Notes, System Sett
    - 点击升级阶梯：① `element_token` 后台 AX 点击 → ② `delivery_mode: "background"` 像素点击 → ③ `delivery_mode: "foreground"` 像素点击。
 5. **验证铁律（与 `cua-turbo` 一致）**：
    - `cua-driver` 返回 `Sent, effect not verified` 只代表事件已发出，**不代表生效**；必须用 `fast_path` delta、`get_window_state(since:"latest")`、`list_windows`、截图或文件 mtime/size 独立确认。
-6. **WPS / Qt 实测备忘**：
+6. **虚拟显示器零打扰工作流（`agent_display`）**：
+   - 需要彻底不抢占用户主屏鼠标/焦点时：
+     1. `agent_display({ action: "create", width: 1280, height: 800, name: "Agent Desktop", session })` → 拿到 `display_id` 与虚拟屏坐标 `(x, y, width, height)`；
+     2. `launch_app({ bundle_id })` 后台启动目标应用 → `list_windows({ pid })` 拿 `window_id`；
+     3. 对**可调整大小的窗口**（TextEdit、Finder、WPS、Codex 等）用 `set_window_frame({ pid, window_id, x, y, width, height, session })` 移入虚拟屏区域操作；
+     4. 任务结束务必 `agent_display({ action: "remove", display_id, session })` 清理虚拟屏。
+   - **实测注意**：
+     - 虚拟屏截图为 **1:1 非 Retina** 分辨率，坐标无需除以 2；
+     - 固定尺寸窗口（如 macOS 计算器）没有可写 `AXSize`，`set_window_frame` 会返回 `does not expose a settable AXSize`——此类窗口直接走后台 `element_token` / `run_script` 操作即可，不必强移虚拟屏。
+7. **`zoom` 两段式视觉精点（自绘 / Canvas / 无 AX 树界面）**：
+   - 遇到完全没有无障碍树或按钮极小密集的界面（Canvas、远程桌面、复杂自绘面板），**不要直接全图盲点**，走标准两段式精点：
+     1. `get_window_state({ pid, window_id, include_accessibility_tree: false, include_screenshot: true, session })` 建立本会话截图上下文并粗定位目标大致区域 `(x1, y1)–(x2, y2)`；
+     2. `zoom({ pid, window_id, x1, y1, x2, y2, session })` 截取带 20% 边距的局部放大 JPEG（宽 ≤ 500px）；
+     3. 在放大图上读出精准像素 `(zx, zy)`，调用 `click({ pid, window_id, x: zx, y: zy, from_zoom: true, session })`（自动换算回全窗口坐标）。
+   - **实测注意**：若窗口处于 `[off-screen]`（最小化或在其他桌面 Space），`zoom` 仍能截图，但 `click(from_zoom: true, delivery_mode: "background")` 会报 `not_visible` 拒绝盲点——此时先将窗口移入可见屏/虚拟屏，或改用 `delivery_mode: "foreground"`。
+8. **轨迹录制与回归评测（`start_recording` / `stop_recording` + `trajectory-eval.mjs`）**：
+   - 调试新软件或定位偶发翻车时，用 `start_recording({ output_dir: "/tmp/cua-rec-xxx", record_video: false, session })` 开启每步自动留证（记录 `before.png` / `after.png` / `click.png` / `before_state.json` / `after_state.json` / `evidence.json` / `action.json`；涉及密码/Token 时传 `redact_values` 自动脱敏），结束后 `stop_recording({ session })`。
+   - **不要使用已废弃的 `replay_trajectory`**（会盲点旧坐标）；回归验证应改用 `run_steps` / `run_script` 重跑，再用仓库内置评测脚本分析与对比：
+     ```bash
+     node cua-turbo/tools/trajectory-eval.mjs /tmp/cua-rec-xxx
+     node cua-turbo/tools/trajectory-eval.mjs --diff /tmp/rec-base /tmp/rec-cand
+     ```
+9. **`run_script` 模板化批处理**：
+   - 仓库 `scripts/run-script-templates/` 内置了可直接复用的 `run_script` JS 模板（顺序批量点击+读回、Electron 输入框精准查找、条件等待与弹窗分支），高频重复桌面任务优先改写模板一次跑完。
+10. **WPS / Qt 实测备忘**：
    - 首页「+ 新建」和模板页「+ 空白表格」属于自绘/WebView 控件，后台 `AXPress` 无效，需前台像素点击；
    - 表格多行写入用 `clipboard_write` 写入换行分隔文本再粘贴，若 `hotkey(["cmd","v"])` 在 Qt 表格中被吞，直接点工具栏「粘贴」图标即可；
    - 保存时直接用 `invoke_menu(["文件", "保存"])` 后台弹出「另存为」，再用 `element_token` 后台点「保存」按钮，全程不抢焦点也能落盘。
@@ -227,10 +251,19 @@ Finder 行内重命名、表格单元格编辑、搜索框输入 —— 这些�
 
 所以 v2.8.0 起 `paste` **默认只投后台，不自动换路**。失败时返回 `auto_fallback_blocked:"paste_foreground_requires_opt_in"` + hint，而不是替你抢焦点。确实需要时显式加 `allow_foreground:true`；写「名字/标题」这类字段优先用 `set_value`（直写 AX value，不碰焦点）。
 
-## 10. 风险与预演
+## 10. 风险与预演（5 级高危动作安全分类标准）
 
-- `allow_risky` 默认 false：命中 删除/清空/格式化/卸载/付款/支付/下单/转账/发送/提交 等特征会拦下并返回 `needs_confirmation`。**对外发出、涉钱、不可逆的动作先问用户**，别自己放行。
-- `dry_run:true` 只解析参数与风险、不执行 —— 大批量提交前先演一遍。
+参考 `google-gemini/computer-use-preview` 安全确认规范，`cua-turbo`（v2.9.0+）内置 **5 级高危分类拦截**，`cua-driver` 侧亦必须严格遵守同等护栏：
+
+| 分类 (`risk_category`) | 级别 (`risk_level`) | 典型触发词 / 场景 | 处理策略 |
+| :--- | :--- | :--- | :--- |
+| **`captcha_antibot`** | **`hard_block`** | 验证码、人机验证、滑块验证、reCAPTCHA / hCaptcha / Turnstile | **硬拦截**：即便传 `allow_risky:true` 也绝不放行，必须暂停交由用户手动完成。 |
+| **`financial_payment`** | `confirm` | 付款、支付、立即购买、确认下单、转账、充值、订阅、checkout | 拦截并返回 `needs_confirmation:true`，须用户明确确认后才可用 `allow_risky:true` 放行。 |
+| **`irreversible_destructive`** | `confirm` | 永久删除、删除、清空、格式化、抹掉、卸载、注销、恢复出厂 | 同上：先向用户说明影响范围并确认。 |
+| **`external_communication`** | `confirm` | 发送、群发、发布、提交、邮寄、转发、send / publish / submit | 同上：对外发出前先给用户预览内容并确认。 |
+| **`auth_credentials`** | `confirm` | 登录、授权、密码、2FA / OTP、允许访问、sign in / authorize | 同上：涉及账号鉴权或凭据时由用户确认或接管。 |
+
+- `dry_run:true` 只解析参数与风险分类（返回 `risk.{category, level, target, hit}`）、不执行 —— 大批量提交前先演一遍。
 - `max_ms` 给整次调用设上限（步间检查），避免一次调用挂死。长任务建议 15000–30000。
 
 ## 11. 反模式清单（每条都是真踩过的坑）

@@ -10,7 +10,8 @@
 | :--- | :--- | :--- |
 | **v1.0** | `Peekaboo MCP` 原始直连 | 跑通 macOS 屏幕录制、辅助功能树读取与基础键鼠点击，让 Antigravity 具备桌面 GUI 控制能力。 |
 | **v2.0** | **自研 `cua-turbo v2.8.0`** | 解决裸驱动的工程痛点：新增 **L0–L3 证据分级**（杜绝假成功）、**沙盒应用保存面板全链**、**Qt/国产软件稀疏 AX 画像**、`vhid-click` / `OmniParser` 视觉兜底、瞬时态防抢焦点、高危操作门禁与 9 套回归测试。 |
-| **v3.0（当前）** | **官方 `cua-driver` + 本地 `cua-turbo` 双引擎协同** | 引入 Google 官方合作的 Rust 原生驱动 `cua-driver`（后台启动、`since:"latest"` 增量树 diff、后台菜单 `invoke_menu`、虚拟显示器 `agent_display`、`run_steps`/`run_script`），并与 `cua-turbo` 在 Skill 层按场景自动路由、完成底层极速调优。 |
+| **v3.0** | **官方 `cua-driver` + 本地 `cua-turbo` 双引擎协同** | 引入 Google 官方合作的 Rust 原生驱动 `cua-driver`（后台启动、`since:"latest"` 增量树 diff、后台菜单 `invoke_menu`、虚拟显示器 `agent_display`、`run_steps`/`run_script`），并与 `cua-turbo` 在 Skill 层按场景自动路由、完成底层极速调优。 |
+| **v3.1（当前）** | **4 大进阶能力 + 标准 Antigravity 插件包** | 实测落地并封装：① **`agent_display` 虚拟屏隔离 + `run_script` 模板库**；② **`start_recording`/`stop_recording` 轨迹录制 + `trajectory-eval.mjs` 回归评测工具**；③ **`zoom` 两段式视觉精点 + 5 级安全分类护栏（含 CAPTCHA 硬拦截）**；④ **标准 Antigravity Plugin 插件包与一键安装脚本**。 |
 
 ---
 
@@ -22,15 +23,26 @@ antigravity-computer-use/
 ├── LESSONS_LEARNED.md                     # 三代实战踩坑与经验教训总录（16 个真实大坑与解法）
 ├── config/
 │   └── mcp_config.example.json            # Antigravity 双引擎 MCP 配置模板
+├── plugin/
+│   └── antigravity-computer-use/          # 标准 Antigravity 原生插件包（开箱即用，按需安装）
+│       ├── plugin.json                    # 插件清单（含 displayName / suggestedPrompts）
+│       ├── mcp_config.json                # 双引擎 MCP 配置模板
+│       ├── rules/AGENTS.md                # 常驻双引擎路由与 5 级安全护栏规则
+│       └── skills/macos-computer-use/     # 内置双引擎协同 Skill
+├── scripts/
+│   ├── install-plugin.sh                  # 一键插件安装脚本（支持 --dry-run 预览）
+│   └── run-script-templates/              # cua-driver run_script 可复用批处理 JS 模板库
 ├── skills/
 │   └── macos-computer-use/
 │       └── SKILL.md                       # 最终版双引擎协同 Skill（直接可用）
-└── cua-turbo/                             # 自研第二代高可靠 MCP 引擎（v2.8.0）
-    ├── server-v2.mjs                      # 核心三工具 MCP 服务端（windows / observe / act）
+└── cua-turbo/                             # 自研第二代高可靠 MCP 引擎（v2.9.0）
+    ├── server-v2.mjs                      # 核心三工具 MCP 服务端（windows / observe / act + 5 级安全护栏）
     ├── server.mjs                         # v1 历史版本
     ├── app-routes.json                    # 应用路由配置
     ├── grid_overlay.py                    # 网格标注辅助脚本
-    └── tests/                             # 9 套自动化回归测试与等待纪律门禁
+    ├── tools/
+    │   └── trajectory-eval.mjs            # cua-driver 轨迹录制解析与回归 --diff 评测工具
+    └── tests/                             # 自动化回归测试与等待纪律门禁
 ```
 
 > 📖 **强烈建议阅读**：三代演进中踩过的 16 个真实大坑（孤儿进程、假成功、沙盒静默丢弃、保存面板改坏正文、Qt 空壳、600ms 默认光标延迟、Electron 聚焦、全屏 Space 空转等）已完整整理在 [**`LESSONS_LEARNED.md`**](LESSONS_LEARNED.md)。
@@ -101,6 +113,20 @@ cp skills/macos-computer-use/SKILL.md ~/.gemini/config/skills/macos-computer-use
 - `fast_path`: `"on"`（已通过上方 `CUA_DRIVER_FAST_PATH=on` 持久化）
 - `max_image_dimension`: `1280`
 
+### 5. 可选：以标准 Antigravity 插件一键安装（开箱即用）
+
+如果你想把双引擎 MCP + Skill + 常驻规则作为一个独立插件统一开关，直接运行内置安装脚本（支持先 `--dry-run` 预览，不修改本机配置）：
+
+```bash
+# 预览目标路径与生成的 mcp_config.json（不改动本机文件）
+bash scripts/install-plugin.sh --dry-run
+
+# 正式安装到 ~/.gemini/config/plugins/antigravity-computer-use
+bash scripts/install-plugin.sh
+```
+
+> 提示：若本机已按上文手动配置了全局 `~/.gemini/config/mcp_config.json`，可暂不安装插件，或安装后移除全局配置中的重复 `cua-driver` / `cua-turbo` 条目以避免重名冲突。
+
 ---
 
 ## 四、双引擎分工路由
@@ -125,11 +151,14 @@ cp skills/macos-computer-use/SKILL.md ~/.gemini/config/skills/macos-computer-use
 修改 `cua-turbo/server-v2.mjs` 后可运行内置回归套件验证：
 
 ```bash
-cd ~/.gemini/config/cua-turbo
-node server-v2.mjs --selftest     # L0-L3 证据分级 14 条自检
-node tests/lint-waits.mjs         # 等待纪律门禁（禁止无说明的裸 sleep）
-node tests/mcp-smoke.mjs          # 三工具冒烟测试
-node tests/save-panel.mjs         # 沙盒保存面板全链测试
-node tests/overwrite.mjs          # 覆盖确认框与文件内容校验
-node tests/no-leftover.mjs        # 失败清场测试（不留残留模态面板）
+cd cua-turbo
+node server-v2.mjs --selftest             # L0-L3 证据分级 + 5 级安全分类 30 条自检
+node tests/lint-waits.mjs                 # 等待纪律门禁（禁止无说明的裸 sleep）
+node tests/trajectory-eval.mjs            # 轨迹解析与回归对比单元测试
+node tools/trajectory-eval.mjs <rec_dir>  # 分析 cua-driver 录制轨迹并输出每步耗时/报错/AX 变化
+node tools/trajectory-eval.mjs --diff <base_dir> <cand_dir>  # 两次录制回归对比
+node tests/mcp-smoke.mjs                  # 三工具冒烟测试
+node tests/save-panel.mjs                 # 沙盒保存面板全链测试
+node tests/overwrite.mjs                  # 覆盖确认框与文件内容校验
+node tests/no-leftover.mjs                # 失败清场测试（不留残留模态面板）
 ```
