@@ -3061,7 +3061,7 @@ end tell`;
 }
 
 const MUTATING_OPS = new Set([
-  "click", "double_click", "right_click", "triple_click",
+  "click", "double_click", "right_click", "triple_click", "click_text",
   "paste", "press", "key", "type", "scroll", "drag", "menu", "set_value", "save",
 ]);
 
@@ -3088,7 +3088,7 @@ const RISK_RULES = [
     category: "irreversible_destructive",
     level: "confirm",
     allow_override: true,
-    re: /(永久删除|删除|清空|格式化|抹掉|卸载|注销|销毁|移除|清零|恢复出厂|delete|erase|format|uninstall|destroy|wipe|purge|empty trash)/i,
+    re: /(永久删除|删除|清空|格式化|抹掉|卸载|注销|销毁|移除|清零|恢复出厂|移到废纸篓|移至废纸篓|废纸篓|delete|erase|format|uninstall|destroy|wipe|purge|empty trash|move to trash)/i,
   },
   {
     category: "external_communication",
@@ -3119,6 +3119,7 @@ function riskOf(op, labels) {
   const cand = [];
   if (op.on && labels[op.on]) cand.push(labels[op.on]);
   if (op.label) cand.push(String(op.label));
+  if (op.text) cand.push(String(op.text));
   if (op.path) cand.push(String(op.path));
   if (op.keys) cand.push(Array.isArray(op.keys) ? op.keys.join("+") : String(op.keys));
   // 按严重级别顺序匹配（hard_block 优先于 confirm）
@@ -4164,6 +4165,12 @@ if (process.argv.includes("--selftest")) {
   eq("安全分类 auth_credentials", [rAuth?.category, rAuth?.level], ["auth_credentials", "confirm"]);
   const rCap = riskOf({ op: "click", label: "完成人机验证 reCAPTCHA" }, {});
   eq("安全分类 captcha_antibot 硬拦截", [rCap?.category, rCap?.level, rCap?.allow_override], ["captcha_antibot", "hard_block", false]);
+  const rClickTextCap = riskOf({ op: "click_text", text: "I am not a robot reCAPTCHA" }, {});
+  eq("click_text 覆盖 captcha_antibot 硬拦截", [rClickTextCap?.category, rClickTextCap?.level, rClickTextCap?.allow_override], ["captcha_antibot", "hard_block", false]);
+  const rClickTextPay = riskOf({ op: "click_text", text: "立即购买" }, {});
+  eq("click_text 覆盖 financial_payment", [rClickTextPay?.category, rClickTextPay?.level], ["financial_payment", "confirm"]);
+  const rTrash = riskOf({ op: "menu", path: "文件 > 移到废纸篓" }, {});
+  eq("安全分类 irreversible_destructive 覆盖废纸篓", [rTrash?.category, rTrash?.level], ["irreversible_destructive", "confirm"]);
   eq("普通按钮不误拦", riskOf({ op: "click", label: "新建文档" }, {}), null);
 
   const fails = T.filter((x) => !x.pass);

@@ -51,6 +51,8 @@ description: Operate macOS desktop apps (WeChat, Finder, WPS, Notes, System Sett
 4. **Electron / WebArea 与 `[off-screen]` 零空转规则**：
    - **Electron / WebArea 应用（Codex、Chrome、Cursor、VS Code）**：先用 `query` 精准拿 `AXTextArea` / `AXTextField` / `AXButton` 的 `element_token` 直接操作，**绝不盲猜像素坐标**。
    - **窗口标了 `[off-screen]` 时**：纯 AX/菜单操作可直接后台执行；一旦需要前台键鼠输入（如 Electron 粘贴/Qt 坐标点击），**第一步就直接唤起到当前桌面（`bring_to_front` / `open -b`）或移到 `agent_display` 虚拟屏**，不白试失败一轮。
+   - **文档型 App 0 窗口与跨 Space SwiftUI 避坑**：TextEdit / Preview 等文档型 App 裸调 `launch_app({ bundle_id })` 后台启动后可能处于 **0 窗口状态**（`bring_to_front` / `hotkey` 会报无窗口），直接传 `urls: ["/path/to/file"]` 即可一步拉起窗口；跨 Space 的 SwiftUI 应用（如系统设置 `on_current_space: false`）后台 AX 树易浅层或失活，需先拉到当前 Space 或移入虚拟屏。
+   - **`run_script` 菜单项查询务必带 `name` 过滤**：`app.query({ role: "menuitem" })` 受 50 条上限限制，不带 `name` 会从顶部 Apple 菜单栏扫起并被「最近使用的项目」占满；查下拉菜单项时直接用 `app.query({ role: "menuitem", name: "像素" })` 即可毫秒级精准命中。
    - 点击升级阶梯：① `element_token` 后台 AX 点击 → ② `delivery_mode: "background"` 像素点击 → ③ `delivery_mode: "foreground"` 像素点击。
 5. **验证铁律（与 `cua-turbo` 一致）**：
    - `cua-driver` 返回 `Sent, effect not verified` 只代表事件已发出，**不代表生效**；必须用 `fast_path` delta、`get_window_state(since:"latest")`、`list_windows`、截图或文件 mtime/size 独立确认。
